@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+: "${IMAGE:?Set IMAGE to the inspected official image digest, e.g. vllm/vllm-openai@sha256:...}"
+: "${HOST_MODEL_DIR:?Set host path to the same pinned local model on each node}"
+[[ "$IMAGE" =~ @sha256:[a-f0-9]{64}$ ]] || { echo 'Use immutable image digest' >&2; exit 2; }
+[[ -d "$HOST_MODEL_DIR" ]] || { echo 'HOST_MODEL_DIR missing' >&2; exit 2; }
+args=(--rm --gpus all --ipc=host --network host
+      -v "$PWD:/work" -v "$HOST_MODEL_DIR:/weights/ergo:ro"
+      -w /work --entrypoint /bin/bash -e MODEL_DIR=/weights/ergo)
+for var in HEAD_ADDR NODE_RANK NNODES NET_IFACE NCCL_DEBUG NCCL_IB_HCA NCCL_IB_DISABLE TP MAX_MODEL_LEN MAX_NUM_SEQS MAX_BATCHED_TOKENS GPU_MEMORY_UTILIZATION API_HOST API_PORT DP_RPC_PORT TOOLS DRY_RUN VLLM_USE_RUST_FRONTEND VLLM_API_KEY; do
+  if [[ -v "$var" ]]; then args+=(-e "$var"); fi
+done
+# Only expose RDMA devices if explicitly requested and present.
+if [[ "${ENABLE_RDMA:-0}" == 1 ]]; then
+  [[ -d /dev/infiniband ]] || { echo 'RDMA devices missing' >&2; exit 2; }
+  args+=(--device /dev/infiniband --ulimit memlock=-1:-1)
+fi
+if [[ $# == 0 ]]; then set -- scripts/serve.sh; fi
+exec docker run "${args[@]}" "$IMAGE" "$@"

@@ -1,7 +1,9 @@
-# Python and local runtime artifacts
 __pycache__/
-*.py[cod]
+*.pyc
 .venv/
-reports/*
+.pytest_cache/
+reports/
+weights/
+*.safetensors
 *.log
 .env

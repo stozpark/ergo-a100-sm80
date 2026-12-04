@@ -1,0 +1,25 @@
+Initial local validation, 2026-12-04
+Python 3.13.5
+NumPy 2.3.5
+test_config_and_missing_shards (test_port.ConfigTest.test_config_and_missing_shards) ... ok
+test_source_audit (test_port.ConfigTest.test_source_audit) ... ok
+test_default (test_port.PlanTest.test_default) ... ok
+test_external_bind_requires_api_key (test_port.PlanTest.test_external_bind_requires_api_key) ... ok
+test_localhost (test_port.PlanTest.test_localhost) ... ok
+test_reject (test_port.PlanTest.test_reject) ... ok
+test_secondary (test_port.PlanTest.test_secondary) ... ok
+test_single_node (test_port.PlanTest.test_single_node) ... ok
+test_tp8 (test_port.PlanTest.test_tp8) ... ok
+test_expertwise_not_postmix (test_port.ReferenceTest.test_expertwise_not_postmix) ... ok
+test_group_scale (test_port.ReferenceTest.test_group_scale) ... ok
+test_invalid_scale (test_port.ReferenceTest.test_invalid_scale) ... ok
+test_nibbles (test_port.ReferenceTest.test_nibbles) ... ok
+test_relu_squared (test_port.ReferenceTest.test_relu_squared) ... ok
+test_routing_after_norm (test_port.ReferenceTest.test_routing_after_norm) ... ok
+
+Ran 15 tests in 0.008s
+OK
+Shell syntax: PASS
+Python compile: PASS
+Two-node command dry-run: PASS
+GPU / CUDA compilation / NCCL / real inference: NOT RUN

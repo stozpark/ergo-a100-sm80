@@ -1,0 +1,18 @@
+# Public sources reviewed on 2026-12-04
+
+- vLLM / Amazon FMR day-0 integration: https://vllm.ai/blog/2026-12-01-amazon-ergo
+  (H200 Marlin W4A16 + Triton MXFP8 activation QDQ, architecture, checkpoint sizes)
+- Official deployment recipes: https://recipes.vllm.ai/Amazon-FMR/Ergo
+  (dedicated image, H200 TP4 DP2 EP8, original MXFP4 checkpoint)
+- Model configuration: https://huggingface.co/Amazon-FMR/Ergo/blob/main/config.json
+- vLLM generic quantization support: https://docs.vllm.ai/en/latest/features/quantization/
+  (general Marlin MXFP4 on Ampere, not Ergo-specific validation)
+- Expert-parallel deployment: https://docs.vllm.ai/en/latest/serving/expert_parallel_deployment/
+  (multi-node DP rank placement and allgather_reducescatter)
+- vLLM CUDA installation/build: https://docs.vllm.ai/en/latest/getting_started/installation/gpu/
+- NVIDIA CUDA compatibility: https://docs.nvidia.com/deploy/cuda-compatibility/
+
+Source-level limitations: the public vllm/model_executor/models/ergo.py
+path returned 404 during inspection. No exact vLLM commit SHA, Docker image
+digest or full Hugging Face model revision was verified in this environment.
+The scripts therefore require real runtime artifact IDs rather than inventing them.
