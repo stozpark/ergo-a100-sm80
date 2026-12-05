@@ -7,6 +7,7 @@ Any failure exits nonzero; diagnostics have fixed, provisional tolerances.
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -63,7 +64,7 @@ def dense_linear(x, packed, scale):
 def probe_marlin(e, h, n, m, remote):
     from vllm.model_executor.layers.quantization.utils.marlin_utils_fp4 import prepare_moe_mxfp4_layer_for_marlin
     from vllm.model_executor.layers.quantization.utils.mxfp8_utils import mxfp8_e4m3_quant_dequant
-    from vllm.model_executor.layers.fused_moe.experts.marlin_moe import fused_marlin_moe
+    from vllm.model_executor.layers.fused_moe.experts.marlin_moe import fused_marlin_moe, MarlinExpertsBase
     from vllm.model_executor.layers.fused_moe.activation import MoEActivation, apply_moe_activation
     from vllm.model_executor.layers.fused_moe.post_expert_norm import fused_post_expert_finalize
     from vllm.scalar_type import scalar_types
@@ -89,8 +90,12 @@ def probe_marlin(e, h, n, m, remote):
         emap[::2] = torch.arange(e, dtype=torch.int32, device=device)
 
     def activate(activation, out, inp, **kwargs):
-        apply_moe_activation(activation, out, inp, **kwargs)
-        mxfp8_e4m3_quant_dequant(out, out=out)
+        if os.getenv("ERGO_FUSE_RELU2_QDQ")=="1" and inp.is_contiguous() and out.is_contiguous() and inp.shape==out.shape:
+            MarlinExpertsBase.activation(SimpleNamespace(emulate_mxfp8_activations=True),
+                activation,out,inp,**kwargs)
+        else:
+            apply_moe_activation(activation, out, inp, **kwargs)
+            mxfp8_e4m3_quant_dequant(out, out=out)
 
     def finalize(rows, out, topk_ids, expert_map):
         return fused_post_expert_finalize(

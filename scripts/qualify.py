@@ -18,6 +18,7 @@ import sys
 import time
 
 from qualify_api import ready
+from tune_sm80 import ORDER, combine_scores, profile_env
 
 ROOT = Path(__file__).resolve().parents[1]
 PY = sys.executable
@@ -57,7 +58,8 @@ def code_fingerprint():
 def launch_fingerprint(env, runtime):
     names = {"TP":"4","MAX_MODEL_LEN":"8192","MAX_NUM_SEQS":"2",
              "MAX_BATCHED_TOKENS":"1024","GPU_MEMORY_UTILIZATION":"0.85",
-             "API_PORT":"8000","DP_RPC_PORT":"13345","NCCL_PORT":"29500"}
+             "API_PORT":"8000","DP_RPC_PORT":"13345","NCCL_PORT":"29500",
+             "ERGO_AUTOTUNE":"1","ERGO_OPT_PROFILE":"auto"}
     keys = {k:env.get(k,v) for k,v in names.items()}
     keys.update({"HEAD_ADDR":env["HEAD_ADDR"],"NNODES":env.get("NNODES","2"),
                  "QUALIFY_ID":env["QUALIFY_ID"],"image":env.get("ERGO_IMAGE_ID","native"),
@@ -127,6 +129,7 @@ def main():
     env["VLLM_STRICT_QUANT_SCHEME"]="0"
     env["HF_HUB_OFFLINE"]="1"
     env["TRANSFORMERS_OFFLINE"]="1"
+    env.update(profile_env("reference"))
     rank=int(env["NODE_RANK"])
     nodes=int(env["NNODES"])
     ident=env["QUALIFY_ID"]
@@ -155,13 +158,27 @@ def main():
             s.run(f"check_{name}",[PY,f"scripts/patch_sm80_{name}.py"])
         for name in ("qdq","guard","fusion"):
             s.run(f"apply_{name}",[PY,f"scripts/patch_sm80_{name}.py","--apply"])
-        for i,device in enumerate(local_devices(env,count,env.get("ALL_LOCAL_GPUS")=="1")):
+        votes=[]
+        devices=local_devices(env,count,env.get("ALL_LOCAL_GPUS")=="1")
+        for i,device in enumerate(devices):
             one={**env,"CUDA_VISIBLE_DEVICES":device}
             s.run(f"qdq_gpu{i}",[PY,"scripts/probe_sm80_qdq.py"],env=one)
             args=[PY,"scripts/probe_ergo_kernels.py","--output",str(report/f"kernels-gpu{i}.json")]
             if env.get("PRODUCTION_SHAPES","1")!="0":
                 args.append("--production-shapes")
             s.run(f"kernels_gpu{i}",args,env=one)
+            if env.get("ERGO_AUTOTUNE","1")=="1":
+                tune=report/f"tune-gpu{i}.json"
+                s.run(f"tune_gpu{i}",[PY,"scripts/tune_sm80.py","--out",str(tune)],env=one)
+                votes.append(json.loads(tune.read_text())["scores"])
+        scores=combine_scores(votes) if votes else {"reference":1.}
+        requested=env.get("ERGO_OPT_PROFILE","auto")
+        if requested!="auto":
+            if requested not in ORDER:
+                raise ValueError("unknown ERGO_OPT_PROFILE")
+            scores={p:v for p,v in scores.items() if p in ("reference",requested)}
+        env["ERGO_OPT_SCORES"]=json.dumps(scores)
+        env["ERGO_OPT_RESULT"]=str(report/"optimization.json")
         if kernel_only:
             s.state.update(status="PASS_KERNEL_ONLY",current=None)
             return
@@ -180,6 +197,19 @@ def main():
             "--nproc-per-node",str(count),"--node-rank",str(rank),
             "--master-addr",env["HEAD_ADDR"],"--master-port",env.get("NCCL_PORT","29500"),
             "--rdzv-conf","timeout=300","scripts/nccl_probe.py"])
+        selected=json.loads((report/"optimization.json").read_text())["selected"]
+        env.update(profile_env(selected))
+        print(f"All-rank optimization selection: {selected}",flush=True)
+        s.state["optimization"]=selected
+        # Validate the selected profile through actual synthetic Marlin GEMMs
+        # and finalize hooks on the same tested devices before model loading.
+        if selected!="reference":
+            for i,device in enumerate(devices):
+                one={**env,"CUDA_VISIBLE_DEVICES":device}
+                args=[PY,"scripts/probe_ergo_kernels.py","--output",str(report/f"optimized-gpu{i}.json")]
+                if env.get("PRODUCTION_SHAPES","1")!="0":
+                    args.append("--production-shapes")
+                s.run(f"optimized_gpu{i}",args,env=one)
         env.update(ERGO_QUALIFIED_PREFLIGHT="1",ERGO_SM80_REQUIRE_MARLIN="1",
             TOOLS="1",API_HOST="127.0.0.1",SERVE_LOG=str(report/"serve.log"))
         env.pop("DRY_RUN",None)

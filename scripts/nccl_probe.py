@@ -43,7 +43,17 @@ def main():
             gathered = torch.empty(world * 32, dtype=torch.uint8, device=device)
             dist.all_gather_into_tensor(gathered, digest)
             assert torch.equal(gathered.view(world,32), digest.expand(world,32)), "run code/runtime/launch configuration differs across ranks"
-        print(json.dumps({"rank": rank, "world": world, "status": "PASS",
+        from tune_sm80 import ORDER, select_profile
+        scores = json.loads(os.getenv("ERGO_OPT_SCORES",'{"reference":1.0}'))
+        assert scores.get("reference")==1.0
+        votes = torch.tensor([scores.get(p,0.) for p in ORDER],device=device,dtype=torch.float32)
+        dist.all_reduce(votes,op=dist.ReduceOp.MIN)
+        common = dict(zip(ORDER,votes.cpu().tolist()))
+        selected = select_profile(common)
+        if local_rank == 0 and os.getenv("ERGO_OPT_RESULT"):
+            from pathlib import Path
+            Path(os.environ["ERGO_OPT_RESULT"]).write_text(json.dumps({"scores":common,"selected":selected})+"\n")
+        print(json.dumps({"rank": rank, "world": world, "status": "PASS", "optimization":selected,
                           "snapshot_fingerprint": fingerprint, "run_fingerprint": run_fingerprint}), flush=True)
         dist.barrier()
     finally:
