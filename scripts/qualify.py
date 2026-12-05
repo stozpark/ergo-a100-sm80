@@ -166,7 +166,8 @@ def main():
             s.state.update(status="PASS_KERNEL_ONLY",current=None)
             return
         args=[PY,"scripts/preflight.py","--gpus",str(count),"--model",env["MODEL_DIR"],
-              "--report",str(report/"preflight.json")]
+              "--report",str(report/"preflight.json"),
+              "--memory-utilization",env.get("GPU_MEMORY_UTILIZATION","0.85")]
         if env.get("FULL_HASH")=="1":
             args.append("--full-hash")
         s.run("checkpoint",args)

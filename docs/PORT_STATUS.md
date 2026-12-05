@@ -1,44 +1,29 @@
-# Port status (2026-12-04)
+# Port status
 
-| Gate | Status |
+Reviewed merge: d6ee23fd2e8e9994ce05127c154f23822e8c1b50 (vLLM PR #71117).
+Branch: sm80-qdq-port, Draft PR #1. Initial GPU qualification candidate.
+
+| Work | Status |
 | --- | --- |
-| Public model configuration and official H200 path | Reviewed in initial research |
-| 16-GPU topology and command construction | CPU tested locally |
-| MXFP4 unpacking and independent ReLU2/RMSNorm reference | CPU tested on synthetic fixtures |
-| CUDA 13 build helper | Shell syntax checked locally; not built |
-| Installed Ergo source inventory | CPU fixture tested; actual source not inspected |
-| CUDA 13 runtime + SM80 BF16 probe | Implemented, GPU run pending |
-| NCCL 16-rank correctness | Implemented, GPU run pending |
-| Ergo-specific SM80 Marlin and MXFP8 activation QDQ | Unknown; requires source and hardware |
-| Checkpoint load and OpenAI endpoint | Unknown; requires 16 GPUs |
-| Numerical parity with supported hardware | Not tested |
-| Production throughput / long context / tool use | Not tested |
+| Initial SM80 dispatch, CUDA13 CMake, Marlin/repack, QDQ, norm, FA2 review | Reviewed |
+| SM80 E4M3 rounding source patch | Implemented; CPU reference tested, GPU compilation pending |
+| Opt-in actual Marlin and QAT activation guard | Implemented; CPU patch tests, GPU load pending |
+| Synthetic production-shape kernel suite | Implemented; GPU execution pending |
+| Pinned source-build helper | Implemented; actual CUDA13 build pending |
+| Model configuration, header checks, full/hash options | Implemented; CPU fixtures tested, real checkpoint pending |
+| 16-rank NCCL, checkpoint + launch fingerprint agreement | Implemented; hardware pending |
+| One-session orchestration, API tool roundtrip and streaming metrics | Implemented; CPU tests, runtime pending |
+| Full-model reference parity | Pending supported reference and SM80 hardware |
+| TP4/TP8 and long-context performance | Pending baseline qualification |
+| DSpark | Public draft config and generic implementation inspected; disabled for baseline; hardware validation pending |
 
-## Source patch policy
+CPU CI evidence: [run 47534783538](https://github.com/stozpark/ergo-a100-sm80/actions/runs/47534783538)
+passed 28 tests plus shell syntax and Python compileall at commit 2869c3b.
+Check Actions for the current head. An earlier CI failure on missing
+snapshot index was repaired and regression tested. No GPU, CUDA build or
+full-model run has been performed in the authoring environment.
 
-No speculative CUDA patch is supplied in this initial commit. The upstream
-Ergo model path could not be retrieved from GitHub's public main branch.
-The release image is the first source of truth. Do not change broad CUDA
-capability predicates (e.g. pretend SM80 is SM90), remove QDQ, disable expert
-normalization, or force a generic gated MoE. These can produce incorrect
-results or invalid GPU instructions even if the server appears to start.
-
-If the first launch fails:
-
-- Missing Ergo registration: obtain the official day-0 revision or image;
-  check the exact runtime CUDA major before attempting a rebuild.
-- No kernel image / unsupported compute capability: inspect source and
-  build architectures. Rebuild with CUDA 13 SM80 only when all dependencies
-  are compatible. Inspect cubins/PTX with cuobjdump if installed.
-- Unsupported expert/backend: inspect the Ergo-specific Marlin dispatch,
-  per-expert output normalization, activation QDQ and shape assumptions;
-  only introduce a narrowly scoped alternative with actual reference tests.
-- OOM: inspect actual resident/peak allocations and sharding; 626 GB
-  checkpoint size alone does not establish GPU fit. Start with 8K and eager.
-- NCCL hang: verify rendezvous addresses/interfaces, rank mapping, runtime
-  versions, interconnect and firewall. Do not assume IB is available.
-
-Return the actual source-audit report, preflight JSON and server failure log
-(redact credentials and internal hostnames/IPs before sharing). Where
-possible provide the exact source files selected by the report and the
-immutable image/source revisions. These are needed for a real source patch.
+The current source inspection found a concrete potential incompatibility in
+the native E4M3 cast, not proof that every remaining CUDA path is supported.
+No speculative broad capability bypass, alternative quantization or silent
+math changes. Unknown source blobs fail closed. See QUALIFICATION.md.

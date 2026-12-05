@@ -237,6 +237,7 @@ def main():
     a = p.parse_args()
     assert (torch.version.cuda or "").startswith("13."), torch.version.cuda
     assert torch.cuda.get_device_capability() == (8,0)
+    torch.set_flush_denormal(False)
     torch.manual_seed(1325)
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = False

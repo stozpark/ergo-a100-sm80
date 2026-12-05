@@ -47,8 +47,11 @@ def main():
     p.add_argument("--model", help="Local, pinned checkpoint directory; omit for weight-free checks")
     p.add_argument("--full-hash", action="store_true", help="Read all checkpoint bytes")
     p.add_argument("--min-free-gib", type=float, default=55)
+    p.add_argument("--memory-utilization", type=float, default=None)
     p.add_argument("--report", default="reports/preflight.json")
     a = p.parse_args()
+    if a.memory_utilization is not None and not 0 < a.memory_utilization < 1:
+        p.error("memory utilization must be between zero and one")
     result = {"errors": [], "gpus": [], "model": a.model}
     errors = result["errors"]
     if a.model:
@@ -73,8 +76,11 @@ def main():
             result["gpus"].append(item)
             if (prop.major, prop.minor) != (8, 0) or "A100" not in prop.name or total < 75 * 2**30:
                 errors.append(f"GPU {i}: requires A100 80GB SM80")
-            if free < a.min_free_gib * 2**30:
-                errors.append(f"GPU {i}: insufficient free memory for initial test")
+            needed = a.min_free_gib * 2**30
+            if a.memory_utilization is not None:
+                needed = max(needed, a.memory_utilization * total)
+            if free < needed:
+                errors.append(f"GPU {i}: free {free/2**30:.2f} GiB < required {needed/2**30:.2f} GiB")
             # Test actual BF16 GEMM, not just architecture metadata.
             with torch.cuda.device(i):
                 x = torch.ones((128, 128), dtype=torch.bfloat16, device=f"cuda:{i}")

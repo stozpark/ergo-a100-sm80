@@ -45,3 +45,8 @@ Triton kernel. This branch is not a completed SM80 port. Further gates:
 checkpoint layout/loading, Marlin repacking/GEMM, route normalization,
 attention, 16-rank communication and full-model parity. PP is not advertised
 by the reviewed model class, so keep TP4/DP4/EP16 as the first trial.
+
+
+## Integrated validation
+
+The recommended path is now [QUALIFICATION.md](QUALIFICATION.md). It applies both the QDQ patch and the actual post-load Marlin/QAT guard in the same disposable runtime, checks the original checkpoint and runs the 16-rank test. The earlier commands are focused single-component diagnostics only.

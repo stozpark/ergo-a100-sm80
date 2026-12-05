@@ -83,9 +83,12 @@ def inspect_snapshot(root, min_bytes=0, full_hash=False):
         raise ValueError("empty index")
     fingerprint=hashlib.sha256()
     fingerprint.update(b"full-v1\0" if full_hash else b"headers-v1\0")
-    for name in ("model.safetensors.index.json","config.json","tokenizer.json","tokenizer_config.json","tokenizer.model","generation_config.json","chat_template.jinja"):
+    # ErgoTokenizer accepts its serialized fast tokenizer or SentencePiece source.
+    if not any((root/name).is_file() for name in ("tokenizer.json","tokenizer.model")):
+        raise ValueError("missing tokenizer.json or tokenizer.model")
+    for name in ("model.safetensors.index.json","config.json","tokenizer.json","tokenizer_config.json","tokenizer.model","generation_config.json","chat_template.jinja","special_tokens_map.json","added_tokens.json","vocab.json","merges.txt"):
         path=root/name
-        if name in ("config.json","tokenizer.json","tokenizer_config.json","tokenizer.model") and not path.is_file():
+        if name in ("config.json","tokenizer_config.json") and not path.is_file():
             raise ValueError(f"missing {name}")
         if path.is_file():
             fingerprint.update(name.encode()+b"\0"+hashlib.sha256(path.read_bytes()).digest())

@@ -32,6 +32,17 @@ class SnapshotTests(unittest.TestCase):
             self.assertEqual(h["fingerprint"],inspect_snapshot(root)["fingerprint"])
             self.assertNotEqual(f["fingerprint"],inspect_snapshot(root,full_hash=True)["fingerprint"])
 
+    def test_alternative_tokenizer_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            root,p,_=self.make_fixture(d)
+            (root/"tokenizer.model").unlink()
+            self.assertEqual(inspect_snapshot(root)["shards"],1)
+            (root/"tokenizer.json").unlink()
+            with self.assertRaises(ValueError):
+                inspect_snapshot(root)
+            (root/"tokenizer.model").write_bytes(b"sentencepiece fixture")
+            self.assertEqual(inspect_snapshot(root)["shards"],1)
+
     def test_truncated(self):
         with tempfile.TemporaryDirectory() as d:
             root,p,_=self.make_fixture(d)
