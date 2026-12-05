@@ -8,6 +8,7 @@ import torch
 
 import patch_sm80_qdq as qdq
 import patch_sm80_guard as guard
+import patch_sm80_fusion as fusion
 
 
 def main():
@@ -27,6 +28,7 @@ def main():
     root=Path(next(iter(spec.submodule_search_locations)))
     qdq.checked_patch((root/qdq.REL).read_bytes())
     guard.checked_patch((root/guard.REL).read_bytes())
+    fusion.checked_patch((root/fusion.REL).read_bytes())
     from vllm import _custom_ops as ops
     from vllm.vllm_flash_attn.flash_attn_interface import is_fa_version_supported
     assert hasattr(ops,"gptq_marlin_repack") and hasattr(ops,"moe_wna16_marlin_gemm")

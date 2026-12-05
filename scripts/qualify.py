@@ -151,9 +151,9 @@ def main():
     try:
         s.run("runtime",[PY,"scripts/preflight.py","--gpus",str(count),"--report",str(report/"runtime.json")])
         s.run("source_audit",[PY,"scripts/audit_source.py","--out",str(report/"source-audit.json")])
-        for name in ("qdq","guard"):
+        for name in ("qdq","guard","fusion"):
             s.run(f"check_{name}",[PY,f"scripts/patch_sm80_{name}.py"])
-        for name in ("qdq","guard"):
+        for name in ("qdq","guard","fusion"):
             s.run(f"apply_{name}",[PY,f"scripts/patch_sm80_{name}.py","--apply"])
         for i,device in enumerate(local_devices(env,count,env.get("ALL_LOCAL_GPUS")=="1")):
             one={**env,"CUDA_VISIBLE_DEVICES":device}

@@ -27,6 +27,7 @@ if [[ "${ERGO_QUALIFIED_PREFLIGHT:-0}" != 1 ]]; then
 fi
 python scripts/patch_sm80_qdq.py --apply
 python scripts/patch_sm80_guard.py --apply
+python scripts/patch_sm80_fusion.py --apply
 export ERGO_SM80_REQUIRE_MARLIN=1
 export VLLM_STRICT_QUANT_SCHEME=0
 # Pipefail preserves a failed server's exit status. No automatic retry or fallback.
