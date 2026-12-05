@@ -1,14 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-: "${IMAGE:?Set IMAGE to the inspected official image digest, e.g. vllm/vllm-openai@sha256:...}"
+# Automatically prepare a locked CUDA13 runtime unless an explicit immutable image is supplied.
+if [[ -z "${IMAGE:-}" ]]; then
+  IMAGE="$(python3 scripts/prepare_runtime.py)"
+fi
+export IMAGE
 if [[ "${KERNEL_ONLY:-0}" != 1 ]]; then
   : "${HOST_MODEL_DIR:?Set host path to the same pinned local model on each node}"
 fi
-[[ "$IMAGE" =~ @sha256:[a-f0-9]{64}$ ]] || { echo 'Use immutable image digest' >&2; exit 2; }
+[[ "$IMAGE" =~ @sha256:[a-f0-9]{64}$ || "$IMAGE" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo 'Use immutable registry digest or local image ID' >&2; exit 2; }
+# Canonical ID also makes registry and local-archive runs comparable.
+IMAGE_ID="$(docker image inspect "$IMAGE" --format '{{.Id}}')"
+[[ "$IMAGE_ID" =~ ^sha256:[a-f0-9]{64}$ ]] || exit 2
 args=(--rm --init --gpus all --ipc=host --network host
       -v "$PWD:/work" -w /work --entrypoint /bin/bash
-      -e "ERGO_IMAGE_ID=$IMAGE")
+      -e "ERGO_IMAGE_ID=$IMAGE_ID")
 if [[ "${KERNEL_ONLY:-0}" != 1 ]]; then
   [[ -d "$HOST_MODEL_DIR" ]] || { echo 'HOST_MODEL_DIR missing' >&2; exit 2; }
   args+=(-v "$HOST_MODEL_DIR:/weights/ergo:ro" -e MODEL_DIR=/weights/ergo)
@@ -22,4 +29,4 @@ if [[ "${ENABLE_RDMA:-0}" == 1 ]]; then
   args+=(--device /dev/infiniband --ulimit memlock=-1:-1)
 fi
 if [[ $# == 0 ]]; then set -- scripts/serve.sh; fi
-exec docker run "${args[@]}" "$IMAGE" "$@"
+exec docker run "${args[@]}" "$IMAGE_ID" "$@"
