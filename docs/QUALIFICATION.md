@@ -10,36 +10,49 @@ driver. CUDA 13 requires the R580 family or newer; the exact toolkit minor
 and PTX requirements may require a newer driver. Check the actual runtime,
 not merely nvidia-smi's displayed CUDA version.
 
-### 1. Prepare the runtime
+### 1. Automatic runtime preparation
 
-Inspect the official release image first. It may not be CUDA 13 or contain
-the exact source blobs; do not downgrade CUDA or disable the checks.
+scripts/run.sh invokes scripts/container.sh, which calls prepare_runtime.py
+when IMAGE is unset. It performs the following host-side actions:
 
-~~~bash
-docker pull vllm/vllm-openai:amazon-fmr-ergo
-docker image inspect vllm/vllm-openai:amazon-fmr-ergo --format '{{index .RepoDigests 0}}'
-export IMAGE='vllm/vllm-openai@sha256:<recorded-digest>'
-docker run --rm --gpus all --entrypoint python "$IMAGE" -c 'import torch; print(torch.__version__,torch.version.cuda,torch.cuda.get_arch_list()); assert (torch.version.cuda or "").startswith("13.")'
-~~~
+1. Check Docker and NVIDIA driver branch (R580 minimum).
+2. Pull vllm/vllm-openai:amazon-fmr-ergo, record registry digest and
+   immutable local image ID; inspect the actual image with a GPU probe.
+3. Require CUDA 13.x, A100 80GB SM80, BF16 GEMM, SM80 in the Torch
+   arch list, Ergo registration, exact reviewed QDQ/guard/Marlin blobs,
+   Marlin operator wrappers and FA2 availability. Full operator tests follow.
+4. If qualification fails, attempt a pinned vLLM source build at
+   d6ee23fd2e8e9994ce05127c154f23822e8c1b50. The upstream Dockerfile uses
+   CUDA 13.2.1; build with torch_cuda_arch_list=8.0, explicitly disable
+   precompiled vLLM kernels, and lock both base image digests.
+5. Probe the result; export the built image once to sm80-runtime.tar,
+   hash it, and save runtime-lock.json. The other node loads this exact
+   archive, or pulls the exact registry digest. Reuse the existing lock;
+   unknown or incompatible images are rejected rather than silently changed.
 
-If the image fails, use the reviewed source build instead. In a disposable
-CUDA13 development environment with nvcc 13.x and a CUDA13 PyTorch 2.14.0
-wheel (the upstream pinned build requirement), use the exact merge:
+For two nodes, set ERGO_RUNTIME_DIR to a writable shared directory and
+ERGO_SHARED_RUNTIME=1 on both nodes. The shared filesystem must implement
+Linux advisory file locking; only one preparation/build runs at a time.
+Without shared storage, the official image can be checked independently,
+but automatic multi-node build fallback deliberately stops. An operator
+can copy a trusted runtime-lock.json and built archive to the second node
+before starting; no automatic SSH/registry push is attempted. The NCCL
+run fingerprint checks the actual image IDs again before serving.
 
-~~~bash
-git clone https://github.com/vllm-project/vllm.git /path/to/disposable-vllm
-git -C /path/to/disposable-vllm checkout d6ee23fd2e8e9994ce05127c154f23822e8c1b50
-export VLLM_SRC=/path/to/disposable-vllm
-# Activate a dedicated venv with compatible torch, triton and uv installed.
-scripts/build_sm80.sh
-~~~
+Optional: ERGO_NO_BUILD=1 refuses source-build fallback.
+ERGO_BUILD_JOBS=4 and ERGO_NVCC_THREADS=2 bound build parallelism;
+ERGO_BUILD_TIMEOUT=28800 is the build timeout in seconds. Use a fresh
+runtime directory when changing the reviewed upstream or refreshing
+the image. Never delete an in-use lock/archive. An explicit IMAGE can
+be a verified registry digest or an existing immutable local image ID.
+No host driver installation, sudo or privileged mode is attempted.
+The automated fallback is a reviewed but hardware-unverified build recipe,
+not a claim that CUDA compilation has succeeded.
 
-The helper requires the pinned commit, CUDA13 toolkit/runtime and torch version;
-it locks installed Torch/Triton packages during the build and sets
-TORCH_CUDA_ARCH_LIST=8.0. The build is untested; do not claim a reproducible
-container image exists until the actual build succeeds. For native
-execution use the same environment on both nodes. Use a disposable
-checkout/venv because the exact source files are modified by the runner.
+If Docker is unavailable, the previous native build helper remains:
+checkout the exact reviewed merge in a disposable venv with CUDA13
+nvcc and CUDA13 PyTorch 2.14.0, set VLLM_SRC, and run scripts/build_sm80.sh.
+Use identical environments on all nodes.
 
 ### 2. Prepare the checkpoint
 
@@ -67,14 +80,15 @@ Clone the PR branch and pin the same code commit on both nodes.
 ~~~bash
 git clone -b sm80-qdq-port https://github.com/stozpark/ergo-a100-sm80.git
 cd ergo-a100-sm80
-export IMAGE='vllm/vllm-openai@sha256:<actual-CUDA13-image-digest>'
 export HOST_MODEL_DIR=/path/to/pinned/ergo-mxfp4
 export HEAD_ADDR=<private-head-IP>
 export NNODES=2 NODE_RANK=0
 export QUALIFY_ID=ergo-a100-run01
+export ERGO_RUNTIME_DIR=/shared/path/ergo-runtime
+export ERGO_SHARED_RUNTIME=1
 export TP=4 MAX_MODEL_LEN=8192 MAX_NUM_SEQS=2
 export GPU_MEMORY_UTILIZATION=0.85
-scripts/container.sh scripts/qualify.sh
+scripts/run.sh
 ~~~
 
 Change NODE_RANK to 1 on the other node; start both in the same reservation.
@@ -87,9 +101,13 @@ NCCL and DP RPC. API is bound to loopback during qualification, never public.
 Use a fresh QUALIFY_ID for every attempt; existing logs are not overwritten.
 
 Optional controls:
-- ALL_LOCAL_GPUS=1: repeat the synthetic suite on every GPU rather than one
-  per node. All GPUs still get basic BF16 smoke and NCCL tests.
-- KERNEL_ONLY=1: weight-free checks only; no checkpoint mount or inference.
+- ALL_LOCAL_GPUS=1: repeat the synthetic suite and autotuning on every GPU
+  rather than one representative GPU per node. All GPUs still get basic
+  BF16 smoke and NCCL tests.
+- ERGO_AUTOTUNE=0 or ERGO_OPT_PROFILE=reference: retain the reference QDQ.
+  ERGO_OPT_PROFILE=fast/adaptive/fusion/fused limits candidates; even an
+  explicit request must pass the exactness and speed gates.
+- KERNEL_ONLY=1 or scripts/run.sh --kernel-only: no checkpoint mount.
 - PRODUCTION_SHAPES=0: small synthetic GEMM only (weaker qualification).
 - FULL_HASH=1: full checkpoint hashing rather than header fingerprint.
 - SESSION_TIMEOUT=14400, STARTUP_TIMEOUT=7200: per-node session/startup
@@ -103,11 +121,11 @@ Optional controls:
 | Order | Gate | Output |
 | --- | --- | --- |
 | 1 | CUDA13, A100 80GB, SM80, BF16 GEMM, registry and CLI | runtime.json, runtime.log |
-| 2 | Source audit, exact QDQ and guard patch blobs | source-audit.json, check/apply logs |
-| 3 | QDQ rounding, repacking/GEMM, ReLU2, route norm, residual, FA2 and paged BF16 KV | qdq_gpu*.log, kernels-gpu*.json |
+| 2 | Source audit, exact QDQ, guard and fusion patch blobs | source-audit.json, check/apply logs |
+| 3 | QDQ rounding, repacking/GEMM, ReLU2, route norm, residual, FA2, paged BF16 KV, timing candidates | qdq_gpu*.log, kernels-gpu*.json, tune-gpu*.json |
 | 4 | Config, all shard headers, tensor/index names, offsets, sizes, tokenizer and available memory | preflight.json |
-| 5 | NCCL 16-rank collectives, checkpoint and run fingerprint agreement | nccl.log, run-config.json |
-| 6 | Guarded model load and API readiness | serve.log, server-console.log |
+| 5 | NCCL 16-rank collectives, checkpoint/run fingerprint and common optimization selection | nccl.log, run-config.json, optimization.json |
+| 6 | Selected-profile synthetic Marlin regression, guarded model load and API readiness | optimized-gpu*.json, serve.log, server-console.log |
 | 7 | Exact arithmetic, model-emitted tool call and synthetic tool return, streaming throughput | api.json |
 | 8 | Terminate head server group; check peer shutdown | status.json |
 

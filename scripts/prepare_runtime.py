@@ -178,6 +178,10 @@ def prepare(args):
     directory=Path(args.runtime_dir).expanduser().resolve()
     directory.mkdir(parents=True,exist_ok=True)
     run(["docker","info","--format","{{.ServerVersion}}"],capture=True)
+    # A host driver failure cannot be repaired by building another image.
+    drivers=run(["nvidia-smi","--query-gpu=driver_version","--format=csv,noheader"],capture=True)
+    if not drivers or any(int(x.strip().split(".")[0])<580 for x in drivers.splitlines()):
+        raise RuntimeError("Host needs an NVIDIA R580+ driver for CUDA 13")
     # Linux file lock prevents two builds if the directory is shared (requires
     # a filesystem implementing advisory locks). Never refresh an existing lock.
     with (directory/".prepare.lock").open("a+") as f:

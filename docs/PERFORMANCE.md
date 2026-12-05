@@ -4,6 +4,35 @@ Baseline TP4 x DP4 x EP16 uses original MXFP4, MXFP8 activation QDQ,
 Marlin W4A16, FA2 BF16 KV, eager execution and NCCL allgather/reducescatter.
 Official H200 and Blackwell results are not estimates of A100 performance.
 
+## Implemented SM80 optimizations (pre-GPU)
+
+- Normal E4M3 values: round FP32 bit patterns to three retained mantissa
+  bits with nearest-even carry. Subnormals use RN rounding at 2**-9 spacing.
+  The reference implementation remains available. CPU regression checks
+  all finite level/midpoint neighbors and 650,002 dense/random values.
+- Cache the device capability result per CUDA device; avoid repeated
+  capability queries in the QDQ hot path.
+- Adaptive tiling: (1,256) for <=4 rows, (4,512) otherwise, to reduce
+  masked rows and improve grid parallelism at small decode batches.
+- ReLU2 + QDQ fusion: compute squared ReLU in FP32, explicitly cast to
+  input BF16 then convert back to FP32 before the original block scaling.
+  This preserves the upstream intermediate rounding and removes one
+  kernel launch and one BF16 intermediate write/read on qualifying paths.
+- Automatic selection: test reference, fast, adaptive, fusion, fused on
+  six production-relevant shapes and both input/activation paths. Require
+  bit-exact BF16 including signed zero, in-place QDQ parity, >=5% median
+  local microbenchmark gain and no individual case >5% slower. Take the
+  minimum score across tested GPUs/nodes via NCCL and choose the highest
+  common score. Recheck the selected profile in real synthetic Marlin
+  GEMMs before the model load. If no candidate passes, retain reference.
+  A poisoned CUDA context or mandatory probe failure stops the run.
+
+These are candidate kernel improvements, not measured A100 end-to-end
+speedups. The default test samples one GPU per node; ALL_LOCAL_GPUS=1
+tests every GPU. Files: scripts/tune_sm80.py, patch_sm80_qdq.py,
+patch_sm80_fusion.py, qualify.py, nccl_probe.py. Results:
+tune-gpu*.json, optimization.json, optimized-gpu*.json.
+
 ## Controlled comparisons
 
 Use fresh QUALIFY_ID for each experiment, same checkpoint, code and

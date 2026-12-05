@@ -50,3 +50,14 @@ by the reviewed model class, so keep TP4/DP4/EP16 as the first trial.
 ## Integrated validation
 
 The recommended path is now [QUALIFICATION.md](QUALIFICATION.md). It applies both the QDQ patch and the actual post-load Marlin/QAT guard in the same disposable runtime, checks the original checkpoint and runs the 16-rank test. The earlier commands are focused single-component diagnostics only.
+
+
+## Optional optimization profiles
+
+The current patch preserves the arithmetic reference and adds a selectable
+normal-bit rounding path, adaptive tile and SM80 ReLU2+QDQ fusion.
+All are disabled in the compatibility reference. scripts/tune_sm80.py
+compares candidate outputs bit-for-bit and measures CUDA-event latency;
+16-rank consensus chooses the best common passing candidate, or reference.
+The source-lock covers Marlin activation as well as QDQ and the Ergo guard.
+See PERFORMANCE.md for the exact selection criteria and limitations.

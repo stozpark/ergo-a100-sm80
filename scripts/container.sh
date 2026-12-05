@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# Validate model mount before expensive downloads/builds.
+if [[ "${KERNEL_ONLY:-0}" != 1 ]]; then
+  : "${HOST_MODEL_DIR:?Set host path to the same pinned local model on each node}"
+  [[ -d "$HOST_MODEL_DIR" ]] || { echo 'HOST_MODEL_DIR missing' >&2; exit 2; }
+fi
 # Automatically prepare a locked CUDA13 runtime unless an explicit immutable image is supplied.
 if [[ -z "${IMAGE:-}" ]]; then
   IMAGE="$(python3 scripts/prepare_runtime.py)"
 fi
 export IMAGE
-if [[ "${KERNEL_ONLY:-0}" != 1 ]]; then
-  : "${HOST_MODEL_DIR:?Set host path to the same pinned local model on each node}"
-fi
 [[ "$IMAGE" =~ @sha256:[a-f0-9]{64}$ || "$IMAGE" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo 'Use immutable registry digest or local image ID' >&2; exit 2; }
 # Canonical ID also makes registry and local-archive runs comparable.
+if [[ "$IMAGE" == *@sha256:* ]] && ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+  docker pull "$IMAGE" >&2
+fi
 IMAGE_ID="$(docker image inspect "$IMAGE" --format '{{.Id}}')"
 [[ "$IMAGE_ID" =~ ^sha256:[a-f0-9]{64}$ ]] || exit 2
 args=(--rm --init --gpus all --ipc=host --network host

@@ -52,16 +52,25 @@ class RuntimeTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     rt.ensure_locked(lock,path)
 
+    def test_old_driver_does_not_trigger_build(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as d:
+            args=SimpleNamespace(runtime_dir=d,nodes=2,no_build=False,shared_runtime=True)
+            with patch.object(rt,"run",side_effect=["Docker","570.99"]),patch.object(rt,"build") as build:
+                with self.assertRaises(RuntimeError):
+                    rt.prepare(args)
+                build.assert_not_called()
+
     def test_immutable_lock_is_reused(self):
         from types import SimpleNamespace
         with tempfile.TemporaryDirectory() as d:
             args=SimpleNamespace(runtime_dir=d,nodes=2,no_build=True,shared_runtime=False)
-            with patch.object(rt,"run"),patch.object(rt,"pull_locked",return_value=(DIGEST,ID)), \
+            with patch.object(rt,"run",return_value="580.1"),patch.object(rt,"pull_locked",return_value=(DIGEST,ID)), \
                  patch.object(rt,"probe",return_value=RESULT):
                 self.assertEqual(rt.prepare(args),ID)
             lock=json.loads((Path(d)/"runtime-lock.json").read_text())
             self.assertEqual(lock["image"],DIGEST)
-            with patch.object(rt,"run"),patch.object(rt,"pull_locked") as pull, \
+            with patch.object(rt,"run",return_value="580.1"),patch.object(rt,"pull_locked") as pull, \
                  patch.object(rt,"ensure_locked",return_value=ID):
                 self.assertEqual(rt.prepare(args),ID)
                 pull.assert_not_called()
