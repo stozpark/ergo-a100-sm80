@@ -15,7 +15,7 @@ import re
 import subprocess
 import sys
 import tempfile
-import time
+from sm80_dockerfile import derive
 
 ROOT=Path(__file__).resolve().parents[1]
 UPSTREAM="d6ee23fd2e8e9994ce05127c154f23822e8c1b50"
@@ -150,9 +150,14 @@ def build(directory,args):
         raise RuntimeError("upstream checkout is dirty; use fresh runtime directory")
     if run(["git","-C",source,"hash-object","docker/Dockerfile"],capture=True)!=DOCKERFILE_BLOB:
         raise RuntimeError("unexpected upstream Dockerfile")
+    # Keep the upstream checkout clean; BuildKit only builds reachable stages.
+    # The derived file removes the otherwise unconditional DeepEP extension
+    # build/install, which targets SM90a/SM100a rather than our NCCL backend.
+    dockerfile=directory/"Dockerfile.sm80"
+    dockerfile.write_bytes(derive((source/"docker/Dockerfile").read_bytes()))
     env={**os.environ,"DOCKER_BUILDKIT":"1"}
     tag="ergo-sm80-local:d6ee23f-cu132"
-    cmd=["docker","build","--progress=plain","--file",source/"docker/Dockerfile",
+    cmd=["docker","build","--progress=plain","--file",dockerfile,
          "--target","vllm-openai","--tag",tag,
          "--build-arg","CUDA_VERSION=13.2.1",
          "--build-arg","BUILD_BASE_IMAGE="+build_base,
@@ -171,7 +176,7 @@ def build(directory,args):
     os.replace(tmp,archive)
     return {"schema":1,"kind":"built","image":image_id,"image_id":image_id,
         "upstream":UPSTREAM,"build_base":build_base,"final_base":final_base,
-        "archive_sha256":digest,"probe":result}
+        "archive_sha256":digest,"dockerfile_sha256":sha_file(dockerfile),"probe":result}
 
 
 def prepare(args):

@@ -24,7 +24,10 @@ when IMAGE is unset. It performs the following host-side actions:
 4. If qualification fails, attempt a pinned vLLM source build at
    d6ee23fd2e8e9994ce05127c154f23822e8c1b50. The upstream Dockerfile uses
    CUDA 13.2.1; build with torch_cuda_arch_list=8.0, explicitly disable
-   precompiled vLLM kernels, and lock both base image digests.
+   precompiled vLLM kernels, and lock both base image digests. Derive a
+   source-locked Dockerfile without the unused SM90a/SM100a DeepEP wheel
+   build/install dependencies. Retain the upstream Marlin/FA2 build and
+   NCCL allgather/reducescatter backend.
 5. Probe the result; export the built image once to sm80-runtime.tar,
    hash it, and save runtime-lock.json. The other node loads this exact
    archive, or pulls the exact registry digest. Reuse the existing lock;

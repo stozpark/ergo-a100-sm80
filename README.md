@@ -39,7 +39,7 @@ scripts/run.sh
 The launcher pulls the official image, records its immutable registry digest
 and local ID, checks CUDA 13/SM80 plus the exact source blobs, and reuses the
 runtime lock. If the official image fails, it attempts the reviewed upstream
-CUDA 13.2.1 Docker build (SM80 only), exports a SHA256-checked image archive,
+CUDA 13.2.1 Docker build (SM80 only, without unused DeepEP extensions), exports a SHA256-checked image archive,
 and loads that exact archive on peers sharing the runtime directory.
 A shared filesystem is not assumed; without it multi-node build fallback
 stops rather than building independent images. Network access, disk space,
