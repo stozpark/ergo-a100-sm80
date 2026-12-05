@@ -27,7 +27,16 @@ def main():
         dist.reduce_scatter_tensor(z, gathered)
         assert torch.all(z == world * rank).item(), "reduce-scatter mismatch"
         torch.cuda.synchronize()
-        print(json.dumps({"rank": rank, "world": world, "status": "PASS"}), flush=True)
+        fingerprint = os.getenv("SNAPSHOT_FINGERPRINT")
+        if fingerprint:
+            raw = bytes.fromhex(fingerprint)
+            assert len(raw) == 32
+            digest = torch.tensor(list(raw), dtype=torch.uint8, device=device)
+            all_digests = torch.empty(world * 32, dtype=torch.uint8, device=device)
+            dist.all_gather_into_tensor(all_digests, digest)
+            assert torch.equal(all_digests.view(world,32), digest.expand(world,32)), "snapshot fingerprint differs across ranks"
+        print(json.dumps({"rank": rank, "world": world, "status": "PASS",
+                          "snapshot_fingerprint": fingerprint}), flush=True)
         dist.barrier()
     finally:
         dist.destroy_process_group()
