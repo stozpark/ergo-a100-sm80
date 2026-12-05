@@ -31,7 +31,7 @@ def fast_round_mirror(x):
     mag_bits = bits & np.uint32(0x7fffffff)
     mag = mag_bits.view(np.float32)
     exp = (mag_bits >> 23) & 255
-    rounded_bits = (mag_bits + np.uint32(0xfffff) + ((mag_bits >> 20) & 1)) & np.uint32(0xfff00000)
+    rounded_bits = (mag_bits + np.uint32(0x7ffff) + ((mag_bits >> 20) & 1)) & np.uint32(0xfff00000)
     normal = rounded_bits.view(np.float32)
     sub = np.rint(np.minimum(mag,np.float32(.015625))*np.float32(512))*np.float32(2**-9)
     rounded = np.minimum(np.where(exp>=121,normal,sub),np.float32(448))
