@@ -30,4 +30,4 @@ python scripts/patch_sm80_guard.py --apply
 export ERGO_SM80_REQUIRE_MARLIN=1
 export VLLM_STRICT_QUANT_SCHEME=0
 # Pipefail preserves a failed server's exit status. No automatic retry or fallback.
-python -u scripts/plan.py "${args[@]}" --exec 2>&1 | tee "reports/serve-node${NODE_RANK}.log"
+python -u scripts/plan.py "${args[@]}" --exec 2>&1 | tee "${SERVE_LOG:-reports/serve-node${NODE_RANK}.log}"

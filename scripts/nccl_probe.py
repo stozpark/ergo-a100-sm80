@@ -35,8 +35,16 @@ def main():
             all_digests = torch.empty(world * 32, dtype=torch.uint8, device=device)
             dist.all_gather_into_tensor(all_digests, digest)
             assert torch.equal(all_digests.view(world,32), digest.expand(world,32)), "snapshot fingerprint differs across ranks"
+        run_fingerprint = os.getenv("ERGO_RUN_FINGERPRINT")
+        if run_fingerprint:
+            raw = bytes.fromhex(run_fingerprint)
+            assert len(raw) == 32
+            digest = torch.tensor(list(raw), dtype=torch.uint8, device=device)
+            gathered = torch.empty(world * 32, dtype=torch.uint8, device=device)
+            dist.all_gather_into_tensor(gathered, digest)
+            assert torch.equal(gathered.view(world,32), digest.expand(world,32)), "run code/runtime/launch configuration differs across ranks"
         print(json.dumps({"rank": rank, "world": world, "status": "PASS",
-                          "snapshot_fingerprint": fingerprint}), flush=True)
+                          "snapshot_fingerprint": fingerprint, "run_fingerprint": run_fingerprint}), flush=True)
         dist.barrier()
     finally:
         dist.destroy_process_group()

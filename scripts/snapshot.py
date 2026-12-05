@@ -70,6 +70,8 @@ def read_header(path):
 def inspect_snapshot(root, min_bytes=0, full_hash=False):
     root=Path(root)
     index=root/"model.safetensors.index.json"
+    if not index.is_file():
+        raise ValueError(f"missing {index.name}")
     manifest=index.read_bytes()
     data=parse_json(manifest)
     by_file=defaultdict(set)
@@ -91,6 +93,8 @@ def inspect_snapshot(root, min_bytes=0, full_hash=False):
     dtype_counts=defaultdict(int)
     for file,names in sorted(by_file.items()):
         path=root/file
+        if not path.is_file():
+            raise ValueError(f"missing shard {file}")
         tensors,raw,size,payload=read_header(path)
         if set(tensors)!=names:
             raise ValueError(f"index/header names mismatch: {file}")

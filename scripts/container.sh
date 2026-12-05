@@ -2,13 +2,18 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 : "${IMAGE:?Set IMAGE to the inspected official image digest, e.g. vllm/vllm-openai@sha256:...}"
-: "${HOST_MODEL_DIR:?Set host path to the same pinned local model on each node}"
+if [[ "${KERNEL_ONLY:-0}" != 1 ]]; then
+  : "${HOST_MODEL_DIR:?Set host path to the same pinned local model on each node}"
+fi
 [[ "$IMAGE" =~ @sha256:[a-f0-9]{64}$ ]] || { echo 'Use immutable image digest' >&2; exit 2; }
-[[ -d "$HOST_MODEL_DIR" ]] || { echo 'HOST_MODEL_DIR missing' >&2; exit 2; }
-args=(--rm --gpus all --ipc=host --network host
-      -v "$PWD:/work" -v "$HOST_MODEL_DIR:/weights/ergo:ro"
-      -w /work --entrypoint /bin/bash -e MODEL_DIR=/weights/ergo)
-for var in HEAD_ADDR NODE_RANK NNODES NET_IFACE NCCL_DEBUG NCCL_IB_HCA NCCL_IB_DISABLE TP MAX_MODEL_LEN MAX_NUM_SEQS MAX_BATCHED_TOKENS GPU_MEMORY_UTILIZATION API_HOST API_PORT DP_RPC_PORT TOOLS DRY_RUN VLLM_USE_RUST_FRONTEND VLLM_API_KEY QUALIFY_ID FULL_HASH PRODUCTION_SHAPES ALL_LOCAL_GPUS KERNEL_ONLY STARTUP_TIMEOUT NCCL_PORT BENCH_CONCURRENCIES BENCH_REQUESTS; do
+args=(--rm --init --gpus all --ipc=host --network host
+      -v "$PWD:/work" -w /work --entrypoint /bin/bash
+      -e "ERGO_IMAGE_ID=$IMAGE")
+if [[ "${KERNEL_ONLY:-0}" != 1 ]]; then
+  [[ -d "$HOST_MODEL_DIR" ]] || { echo 'HOST_MODEL_DIR missing' >&2; exit 2; }
+  args+=(-v "$HOST_MODEL_DIR:/weights/ergo:ro" -e MODEL_DIR=/weights/ergo)
+fi
+for var in HEAD_ADDR NODE_RANK NNODES NET_IFACE NCCL_DEBUG NCCL_IB_HCA NCCL_IB_DISABLE TP MAX_MODEL_LEN MAX_NUM_SEQS MAX_BATCHED_TOKENS GPU_MEMORY_UTILIZATION API_HOST API_PORT DP_RPC_PORT TOOLS DRY_RUN VLLM_USE_RUST_FRONTEND VLLM_API_KEY QUALIFY_ID FULL_HASH PRODUCTION_SHAPES ALL_LOCAL_GPUS KERNEL_ONLY STARTUP_TIMEOUT NCCL_PORT BENCH_CONCURRENCIES BENCH_REQUESTS SESSION_TIMEOUT HF_HUB_OFFLINE TRANSFORMERS_OFFLINE; do
   if [[ -v "$var" ]]; then args+=(-e "$var"); fi
 done
 # Only expose RDMA devices if explicitly requested and present.
