@@ -113,6 +113,13 @@ class ConfigTest(unittest.TestCase):
                "num_experts": 256, "num_experts_per_tok": 8,
                "global_attention_every_n_layers": 4, "local_attention_window": 512,
                "moe_expert_output_rms_norm": True, "quantization_config": {"quant_method": "mxfp4"},
+               "hidden_size": 8192, "moe_intermediate_size": 4096,
+               "shared_intermediate_size": 8192, "first_dense_intermediate_size": 32768,
+               "num_dense_blocks": 1, "vocab_size": 262144,
+               "max_position_embeddings": 1048576, "rms_norm_eps": 1e-12,
+               "rope_theta": 1000000.0, "tie_word_embeddings": False,
+               "moe_routing_method": "sigmoid_topk", "torch_dtype": "bfloat16",
+               "moe_routed_scaling_factor": 2.8284271247461903,
                "architectures": ["ErgoForCausalLM"]}
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "config.json"

@@ -26,12 +26,15 @@ def command(node, head, model, tp=4, length=8192, seqs=2, port=8000,
             "--data-parallel-address", head, "--data-parallel-rpc-port", str(rpc),
             "--enable-expert-parallel", "--all2all-backend", "allgather_reducescatter",
             "--moe-backend", "marlin", "--attention-backend", "FLASH_ATTN",
+            "--attention-config.flash_attn_version=2", "--dtype", "bfloat16",
+            "--load-format", "safetensors", "--safetensors-load-strategy", "lazy",
             "--kv-cache-dtype", "auto", "--gpu-memory-utilization", str(util),
             "--max-model-len", str(length), "--max-num-seqs", str(seqs),
             "--max-num-batched-tokens", str(batched), "--enforce-eager",
-            "--disable-custom-all-reduce", "--served-model-name", "ergo"]
+            "--disable-custom-all-reduce", "--served-model-name", "ergo",
+            "--reasoning-parser", "ergo"]
     if tools:
-        args += ["--reasoning-parser", "ergo", "--tool-call-parser", "ergo",
+        args += ["--tool-call-parser", "ergo",
                  "--enable-auto-tool-choice"]
     if node:
         args += ["--data-parallel-start-rank", str(node * local_dp), "--headless"]

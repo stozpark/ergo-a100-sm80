@@ -21,6 +21,14 @@ if [[ "${TOOLS:-0}" == 1 ]]; then args+=(--tools); fi
 if [[ "${DRY_RUN:-0}" == 1 ]]; then
   exec python scripts/plan.py "${args[@]}"
 fi
-python scripts/preflight.py --gpus "$((16 / NNODES))" --model "$MODEL_DIR" --report "reports/preflight-node${NODE_RANK}.json"
+# Integrated qualification has already completed these steps in the same container.
+if [[ "${ERGO_QUALIFIED_PREFLIGHT:-0}" != 1 ]]; then
+  python scripts/preflight.py --gpus "$((16 / NNODES))" --model "$MODEL_DIR" --report "reports/preflight-node${NODE_RANK}.json"
+fi
+python scripts/patch_sm80_qdq.py --apply
+python scripts/patch_sm80_guard.py --apply
+python scripts/patch_sm80_fusion.py --apply
+export ERGO_SM80_REQUIRE_MARLIN=1
+export VLLM_STRICT_QUANT_SCHEME=0
 # Pipefail preserves a failed server's exit status. No automatic retry or fallback.
-python -u scripts/plan.py "${args[@]}" --exec 2>&1 | tee "reports/serve-node${NODE_RANK}.log"
+python -u scripts/plan.py "${args[@]}" --exec 2>&1 | tee "${SERVE_LOG:-reports/serve-node${NODE_RANK}.log}"

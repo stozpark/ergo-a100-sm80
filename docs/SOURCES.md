@@ -16,3 +16,13 @@ Source-level limitations: the public vllm/model_executor/models/ergo.py
 path returned 404 during inspection. No exact vLLM commit SHA, Docker image
 digest or full Hugging Face model revision was verified in this environment.
 The scripts therefore require real runtime artifact IDs rather than inventing them.
+
+
+## Final source review
+
+- Merged Ergo support: https://github.com/vllm-project/vllm/commit/d6ee23fd2e8e9994ce05127c154f23822e8c1b50
+- Exact config: https://huggingface.co/Amazon-FMR/Ergo/blob/main/config.json (8192 hidden, 4096 routed intermediate, 8192 shared intermediate, 32768 first dense, 63 MoE layers).
+- Ergo tokenizer: https://huggingface.co/docs/transformers/model_doc/ergo (supports conversion from SentencePiece when tokenizer.json is absent).
+- Draft config: https://huggingface.co/Amazon-FMR/Ergo-dspark/blob/main/config.json (Qwen3, 5 layers, BF16, block 8, target layer IDs 1/16/31/46/61, SWA 32768).
+- Generic DSpark implementation at reviewed merge: vllm/model_executor/models/qwen3_dspark.py and vllm/v1/worker/gpu/spec_decode/dspark/speculator.py.
+- Official H200 recipe is not an A100 performance guarantee. No actual CUDA13 image digest, checkpoint payload, SM80 kernel execution or end-to-end run has been inspected on hardware.

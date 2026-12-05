@@ -7,6 +7,7 @@ import os
 import pathlib
 import subprocess
 import sys
+from snapshot import inspect_snapshot
 
 
 def validate_config(path):
@@ -15,10 +16,18 @@ def validate_config(path):
                 "num_attention_heads": 64, "num_key_value_heads": 8,
                 "head_dim": 128, "num_experts": 256, "num_experts_per_tok": 8,
                 "global_attention_every_n_layers": 4, "local_attention_window": 512,
-                "moe_expert_output_rms_norm": True}
+                "moe_expert_output_rms_norm": True,
+                "hidden_size": 8192, "moe_intermediate_size": 4096,
+                "shared_intermediate_size": 8192, "first_dense_intermediate_size": 32768,
+                "num_dense_blocks": 1, "vocab_size": 262144,
+                "max_position_embeddings": 1048576, "rms_norm_eps": 1e-12,
+                "rope_theta": 1000000.0, "tie_word_embeddings": False,
+                "moe_routing_method": "sigmoid_topk", "torch_dtype": "bfloat16"}
     for k, v in expected.items():
         if cfg.get(k) != v:
             raise ValueError(f"unexpected {k}: {cfg.get(k)!r}; expected {v!r}")
+    if abs(cfg.get("moe_routed_scaling_factor", 0) - 2.8284271247461903) > 1e-8:
+        raise ValueError("unexpected routed scaling factor")
     if cfg.get("quantization_config", {}).get("quant_method") != "mxfp4":
         raise ValueError("Initial port requires the original MXFP4 checkpoint")
     if "ErgoForCausalLM" not in cfg.get("architectures", []):
@@ -26,42 +35,30 @@ def validate_config(path):
     return cfg
 
 
-def check_snapshot(model):
+def check_snapshot(model, full_hash=False):
     root = pathlib.Path(model)
     validate_config(root / "config.json")
-    index = root / "model.safetensors.index.json"
-    if not index.is_file():
-        raise ValueError("missing model.safetensors.index.json")
-    data = json.loads(index.read_text())
-    names = set(data["weight_map"].values())
-    if not names:
-        raise ValueError("empty weight map")
-    size = 0
-    for name in sorted(names):
-        if pathlib.Path(name).name != name:
-            raise ValueError("unexpected shard path")
-        p = root / name
-        if not p.is_file() or p.stat().st_size < 1024:
-            raise ValueError(f"missing/truncated shard: {name}")
-        size += p.stat().st_size
-    if size < 550_000_000_000:
-        raise ValueError(f"checkpoint unexpectedly small: {size} bytes")
-    return {"shards": len(names), "bytes": size}
+    return inspect_snapshot(root, min_bytes=550_000_000_000, full_hash=full_hash)
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--gpus", type=int, choices=(8, 16), default=8)
-    p.add_argument("--model", required=True, help="Local, pinned checkpoint directory")
+    p.add_argument("--model", help="Local, pinned checkpoint directory; omit for weight-free checks")
+    p.add_argument("--full-hash", action="store_true", help="Read all checkpoint bytes")
     p.add_argument("--min-free-gib", type=float, default=55)
+    p.add_argument("--memory-utilization", type=float, default=None)
     p.add_argument("--report", default="reports/preflight.json")
     a = p.parse_args()
+    if a.memory_utilization is not None and not 0 < a.memory_utilization < 1:
+        p.error("memory utilization must be between zero and one")
     result = {"errors": [], "gpus": [], "model": a.model}
     errors = result["errors"]
-    try:
-        result["checkpoint"] = check_snapshot(a.model)
-    except Exception as e:
-        errors.append(f"checkpoint: {e}")
+    if a.model:
+        try:
+            result["checkpoint"] = check_snapshot(a.model, a.full_hash)
+        except Exception as e:
+            errors.append(f"checkpoint: {e}")
     try:
         import torch
         result["torch"] = torch.__version__
@@ -79,8 +76,11 @@ def main():
             result["gpus"].append(item)
             if (prop.major, prop.minor) != (8, 0) or "A100" not in prop.name or total < 75 * 2**30:
                 errors.append(f"GPU {i}: requires A100 80GB SM80")
-            if free < a.min_free_gib * 2**30:
-                errors.append(f"GPU {i}: insufficient free memory for initial test")
+            needed = a.min_free_gib * 2**30
+            if a.memory_utilization is not None:
+                needed = max(needed, a.memory_utilization * total)
+            if free < needed:
+                errors.append(f"GPU {i}: free {free/2**30:.2f} GiB < required {needed/2**30:.2f} GiB")
             # Test actual BF16 GEMM, not just architecture metadata.
             with torch.cuda.device(i):
                 x = torch.ones((128, 128), dtype=torch.bfloat16, device=f"cuda:{i}")
@@ -106,7 +106,8 @@ def main():
         if proc.returncode:
             errors.append("vllm serve --help=all failed")
         for term in ("--moe-backend", "marlin", "FLASH_ATTN", "allgather_reducescatter",
-                     "--data-parallel-start-rank", "--headless", "--disable-custom-all-reduce"):
+                     "--data-parallel-start-rank", "--headless", "--disable-custom-all-reduce",
+                     "--safetensors-load-strategy", "--attention-config", "--load-format"):
             if term not in help_text:
                 errors.append(f"vLLM CLI missing: {term}")
     except Exception as e:
